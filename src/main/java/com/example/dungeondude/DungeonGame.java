@@ -1,0 +1,431 @@
+package com.example.dungeondude;
+
+import javafx.animation.PauseTransition;
+import javafx.application.Application;
+import javafx.scene.Scene;
+import javafx.scene.canvas.Canvas;
+import javafx.scene.canvas.GraphicsContext;
+import javafx.scene.input.KeyCode;
+import javafx.scene.layout.StackPane;
+import javafx.scene.paint.Color;
+import javafx.stage.Stage;
+import javafx.util.Duration;
+
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Random;
+
+public class DungeonGame extends Application {
+
+    private static final int TILE_SIZE = 32;
+    private static final int HUD_HEIGHT = 50;
+
+    private char[][] map;
+    private int rows;
+    private int cols;
+
+    private Canvas canvas;
+
+    private int playerX;
+    private int playerY;
+
+    private int playerHp = 100;
+    private int playerMaxHp = 100;
+    private int playerDamage = 20;
+
+    private int facingDx = 0;
+    private int facingDy = 1;
+
+    private long lastPlayerAttackTime = 0;
+    private static final long PLAYER_ATTACK_COOLDOWN = 400;
+
+    private final List<Skeleton> skeletons = new ArrayList<>();
+    private final Random random = new Random();
+
+    private boolean gameOver = false;
+
+    @Override
+    public void start(Stage stage) throws Exception {
+        loadMap("map.txt");
+
+        canvas = new Canvas(cols * TILE_SIZE, rows * TILE_SIZE + HUD_HEIGHT);
+
+        Scene scene = new Scene(new StackPane(canvas));
+
+        scene.setOnKeyPressed(event -> {
+            if (gameOver) {
+                return;
+            }
+
+            KeyCode key = event.getCode();
+
+            if (key == KeyCode.W || key == KeyCode.UP) {
+                facingDx = 0;
+                facingDy = -1;
+                movePlayer(0, -1);
+            } else if (key == KeyCode.S || key == KeyCode.DOWN) {
+                facingDx = 0;
+                facingDy = 1;
+                movePlayer(0, 1);
+            } else if (key == KeyCode.A || key == KeyCode.LEFT) {
+                facingDx = -1;
+                facingDy = 0;
+                movePlayer(-1, 0);
+            } else if (key == KeyCode.D || key == KeyCode.RIGHT) {
+                facingDx = 1;
+                facingDy = 0;
+                movePlayer(1, 0);
+            } else if (key == KeyCode.SPACE) {
+                playerAttack();
+            }
+
+            draw();
+        });
+
+        draw();
+
+        stage.setTitle("Dungeon Game");
+        stage.setScene(scene);
+        stage.show();
+
+        startSkeletonMovement();
+    }
+
+    private void loadMap(String fileName) throws IOException {
+        InputStream inputStream = getClass().getResourceAsStream("/" + fileName);
+
+        if (inputStream == null) {
+            throw new IOException("Nem találom ezt a fájlt: " + fileName);
+        }
+
+        List<String> lines = new BufferedReader(new InputStreamReader(inputStream))
+                .lines()
+                .map(line -> line.replace("\uFEFF", "").stripTrailing())
+                .toList();
+
+        if (lines.isEmpty()) {
+            throw new IOException("A map.txt üres!");
+        }
+
+        rows = lines.size();
+        cols = lines.get(0).length();
+
+        System.out.println("Map ellenőrzés:");
+        System.out.println("Sorok száma: " + rows);
+        System.out.println("Oszlopok száma: " + cols);
+
+        for (int i = 0; i < lines.size(); i++) {
+            System.out.println((i + 1) + ". sor hossza: " + lines.get(i).length() + " | " + lines.get(i));
+
+            if (lines.get(i).length() != cols) {
+                throw new IOException(
+                        "Hibás map.txt! A(z) " + (i + 1) + ". sor hossza "
+                                + lines.get(i).length()
+                                + ", de az első sor hossza "
+                                + cols
+                );
+            }
+        }
+
+        map = new char[rows][cols];
+        skeletons.clear();
+
+        for (int y = 0; y < rows; y++) {
+            String line = lines.get(y);
+
+            for (int x = 0; x < cols; x++) {
+                char c = line.charAt(x);
+
+                if (c == 'P') {
+                    playerX = x;
+                    playerY = y;
+                    map[y][x] = 'X';
+                } else if (c == 'S') {
+                    skeletons.add(new Skeleton(x, y));
+                    map[y][x] = 'X';
+                } else if (c == 'X' || c == '-') {
+                    map[y][x] = c;
+                } else {
+                    throw new IOException(
+                            "Ismeretlen karakter a map.txt-ben: '" + c + "' "
+                                    + "a(z) " + (y + 1) + ". sorban, "
+                                    + (x + 1) + ". oszlopban."
+                    );
+                }
+            }
+        }
+    }
+
+    private void movePlayer(int dx, int dy) {
+        int newX = playerX + dx;
+        int newY = playerY + dy;
+
+        if (!isWalkable(newX, newY)) {
+            return;
+        }
+
+        Skeleton skeleton = getSkeletonAt(newX, newY);
+
+        if (skeleton != null) {
+            return;
+        }
+
+        playerX = newX;
+        playerY = newY;
+    }
+
+    private void playerAttack() {
+        long now = System.currentTimeMillis();
+
+        if (now - lastPlayerAttackTime < PLAYER_ATTACK_COOLDOWN) {
+            return;
+        }
+
+        lastPlayerAttackTime = now;
+
+        int attackX = playerX + facingDx;
+        int attackY = playerY + facingDy;
+
+        Skeleton skeleton = getSkeletonAt(attackX, attackY);
+
+        if (skeleton != null) {
+            skeleton.hp -= playerDamage;
+
+            System.out.println("Megütötted a skeleton-t! Maradék HP: " + skeleton.hp);
+
+            if (skeleton.hp <= 0) {
+                skeletons.remove(skeleton);
+                System.out.println("Skeleton meghalt!");
+            }
+        }
+    }
+
+    private void startSkeletonMovement() {
+        PauseTransition delay = new PauseTransition(Duration.millis(600));
+
+        delay.setOnFinished(event -> {
+            if (!gameOver) {
+                updateSkeletons();
+                draw();
+                delay.playFromStart();
+            }
+        });
+
+        delay.play();
+    }
+
+    private void updateSkeletons() {
+        for (Skeleton skeleton : skeletons) {
+            if (isNextToPlayer(skeleton)) {
+                skeletonAttack(skeleton);
+            } else {
+                moveSkeletonRandomly(skeleton);
+            }
+        }
+    }
+
+    private void skeletonAttack(Skeleton skeleton) {
+        long now = System.currentTimeMillis();
+
+        if (now - skeleton.lastAttackTime < skeleton.attackCooldown) {
+            return;
+        }
+
+        skeleton.lastAttackTime = now;
+
+        playerHp -= skeleton.damage;
+
+        System.out.println("Skeleton megütött! Player HP: " + playerHp);
+
+        if (playerHp <= 0) {
+            playerHp = 0;
+            gameOver = true;
+            System.out.println("GAME OVER");
+        }
+    }
+
+    private void moveSkeletonRandomly(Skeleton skeleton) {
+        int[][] directions = {
+                {0, -1},
+                {0, 1},
+                {-1, 0},
+                {1, 0}
+        };
+
+        int[] dir = directions[random.nextInt(directions.length)];
+
+        int newX = skeleton.x + dir[0];
+        int newY = skeleton.y + dir[1];
+
+        if (!isWalkable(newX, newY)) {
+            return;
+        }
+
+        if (getSkeletonAt(newX, newY) != null) {
+            return;
+        }
+
+        if (newX == playerX && newY == playerY) {
+            return;
+        }
+
+        skeleton.x = newX;
+        skeleton.y = newY;
+    }
+
+    private boolean isWalkable(int x, int y) {
+        if (x < 0 || y < 0 || y >= rows || x >= cols) {
+            return false;
+        }
+
+        return map[y][x] == 'X';
+    }
+
+    private Skeleton getSkeletonAt(int x, int y) {
+        for (Skeleton skeleton : skeletons) {
+            if (skeleton.x == x && skeleton.y == y) {
+                return skeleton;
+            }
+        }
+
+        return null;
+    }
+
+    private boolean isNextToPlayer(Skeleton skeleton) {
+        int distanceX = Math.abs(skeleton.x - playerX);
+        int distanceY = Math.abs(skeleton.y - playerY);
+
+        return distanceX + distanceY == 1;
+    }
+
+    private void draw() {
+        GraphicsContext gc = canvas.getGraphicsContext2D();
+
+        gc.setFill(Color.BLACK);
+        gc.fillRect(0, 0, canvas.getWidth(), canvas.getHeight());
+
+        drawHud(gc);
+        drawMap(gc);
+        drawSkeletons(gc);
+        drawPlayer(gc);
+
+        if (gameOver) {
+            gc.setFill(Color.RED);
+            gc.fillText("GAME OVER", 20, HUD_HEIGHT + 30);
+        }
+    }
+
+    private void drawHud(GraphicsContext gc) {
+        gc.setFill(Color.rgb(25, 25, 25));
+        gc.fillRect(0, 0, canvas.getWidth(), HUD_HEIGHT);
+
+        gc.setFill(Color.WHITE);
+        gc.fillText("HP: " + playerHp + "/" + playerMaxHp, 20, 30);
+        gc.fillText("Damage: " + playerDamage, 140, 30);
+        gc.fillText("Skeletons: " + skeletons.size(), 260, 30);
+
+        int hpBarX = 20;
+        int hpBarY = 36;
+        int hpBarWidth = 100;
+        int hpBarHeight = 8;
+
+        gc.setFill(Color.DARKRED);
+        gc.fillRect(hpBarX, hpBarY, hpBarWidth, hpBarHeight);
+
+        double hpPercent = (double) playerHp / playerMaxHp;
+
+        gc.setFill(Color.LIMEGREEN);
+        gc.fillRect(hpBarX, hpBarY, hpBarWidth * hpPercent, hpBarHeight);
+    }
+
+    private void drawMap(GraphicsContext gc) {
+        for (int y = 0; y < rows; y++) {
+            for (int x = 0; x < cols; x++) {
+                char tile = map[y][x];
+
+                int drawX = x * TILE_SIZE;
+                int drawY = y * TILE_SIZE + HUD_HEIGHT;
+
+                if (tile == '-') {
+                    gc.setFill(Color.LIGHTGRAY);
+                } else {
+                    gc.setFill(Color.rgb(55, 35, 50));
+                }
+
+                gc.fillRect(drawX, drawY, TILE_SIZE, TILE_SIZE);
+
+                gc.setStroke(Color.rgb(30, 20, 30));
+                gc.strokeRect(drawX, drawY, TILE_SIZE, TILE_SIZE);
+            }
+        }
+    }
+
+    private void drawSkeletons(GraphicsContext gc) {
+        for (Skeleton skeleton : skeletons) {
+            int drawX = skeleton.x * TILE_SIZE;
+            int drawY = skeleton.y * TILE_SIZE + HUD_HEIGHT;
+
+            gc.setFill(Color.WHITE);
+            gc.fillOval(
+                    drawX + 6,
+                    drawY + 6,
+                    TILE_SIZE - 12,
+                    TILE_SIZE - 12
+            );
+
+            gc.setFill(Color.RED);
+            double hpPercent = (double) skeleton.hp / skeleton.maxHp;
+            gc.fillRect(drawX + 4, drawY + 2, (TILE_SIZE - 8) * hpPercent, 4);
+        }
+    }
+
+    private void drawPlayer(GraphicsContext gc) {
+        int drawX = playerX * TILE_SIZE;
+        int drawY = playerY * TILE_SIZE + HUD_HEIGHT;
+
+        gc.setFill(Color.DODGERBLUE);
+        gc.fillRect(
+                drawX + 4,
+                drawY + 4,
+                TILE_SIZE - 8,
+                TILE_SIZE - 8
+        );
+
+        gc.setFill(Color.YELLOW);
+
+        int centerX = drawX + TILE_SIZE / 2;
+        int centerY = drawY + TILE_SIZE / 2;
+
+        gc.fillOval(
+                centerX + facingDx * 8 - 3,
+                centerY + facingDy * 8 - 3,
+                6,
+                6
+        );
+    }
+
+    private static class Skeleton {
+        int x;
+        int y;
+
+        int hp = 40;
+        int maxHp = 40;
+        int damage = 10;
+
+        long lastAttackTime = 0;
+        long attackCooldown = 1000;
+
+        Skeleton(int x, int y) {
+            this.x = x;
+            this.y = y;
+        }
+    }
+
+    public static void main(String[] args) {
+        launch(args);
+    }
+}
