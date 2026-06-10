@@ -36,6 +36,8 @@ public class DungeonGame extends Application {
     private int playerHp = 100;
     private int playerMaxHp = 100;
     private int playerDamage = 20;
+    private int keys = 0;
+    private int doorsRemaining = 0;
 
     private int facingDx = 0;
     private int facingDy = 1;
@@ -47,6 +49,7 @@ public class DungeonGame extends Application {
     private final Random random = new Random();
 
     private boolean gameOver = false;
+    private boolean gameWon = false;
 
     @Override
     public void start(Stage stage) throws Exception {
@@ -57,7 +60,7 @@ public class DungeonGame extends Application {
         Scene scene = new Scene(new StackPane(canvas));
 
         scene.setOnKeyPressed(event -> {
-            if (gameOver) {
+            if (gameOver || gameWon) {
                 return;
             }
 
@@ -133,6 +136,7 @@ public class DungeonGame extends Application {
 
         map = new char[rows][cols];
         skeletons.clear();
+        doorsRemaining = 0;
 
         for (int y = 0; y < rows; y++) {
             String line = lines.get(y);
@@ -147,8 +151,11 @@ public class DungeonGame extends Application {
                 } else if (c == 'S') {
                     skeletons.add(new Skeleton(x, y));
                     map[y][x] = 'X';
-                } else if (c == 'X' || c == '-') {
+                } else if (c == 'X' || c == '-' || c == 'H' || c == 'K' || c == 'D' || c == 'E') {
                     map[y][x] = c;
+                    if (c == 'D') {
+                        doorsRemaining++;
+                    }
                 } else {
                     throw new IOException(
                             "Ismeretlen karakter a map.txt-ben: '" + c + "' "
@@ -164,7 +171,7 @@ public class DungeonGame extends Application {
         int newX = playerX + dx;
         int newY = playerY + dy;
 
-        if (!isWalkable(newX, newY)) {
+        if (!isPlayerWalkable(newX, newY)) {
             return;
         }
 
@@ -176,6 +183,49 @@ public class DungeonGame extends Application {
 
         playerX = newX;
         playerY = newY;
+
+        handlePlayerTile();
+    }
+
+    private void handlePlayerTile() {
+        char tile = map[playerY][playerX];
+
+        if (tile == 'H') {
+            int healAmount = 30;
+
+            playerHp += healAmount;
+
+            if (playerHp > playerMaxHp) {
+                playerHp = playerMaxHp;
+            }
+
+            map[playerY][playerX] = 'X';
+
+            System.out.println("Felvettél egy heal itemet! HP: " + playerHp + "/" + playerMaxHp);
+
+        } else if (tile == 'K') {
+            keys++;
+            map[playerY][playerX] = 'X';
+
+            System.out.println("Felvettél egy kulcsot! Kulcsok: " + keys);
+
+        } else if (tile == 'D') {
+            keys--;
+            doorsRemaining--;
+
+            map[playerY][playerX] = 'X';
+
+            System.out.println("Kinyitottál egy ajtót! Maradék kulcsok: " + keys);
+            System.out.println("Hátralévő ajtók: " + doorsRemaining);
+
+        } else if (tile == 'E') {
+            if (doorsRemaining == 0) {
+                gameWon = true;
+                System.out.println("YOU WIN!");
+            } else {
+                System.out.println("Még nem mehetsz ki! Hátralévő ajtók: " + doorsRemaining);
+            }
+        }
     }
 
     private void playerAttack() {
@@ -208,7 +258,7 @@ public class DungeonGame extends Application {
         PauseTransition delay = new PauseTransition(Duration.millis(600));
 
         delay.setOnFinished(event -> {
-            if (!gameOver) {
+            if (!gameOver && !gameWon) {
                 updateSkeletons();
                 draw();
                 delay.playFromStart();
@@ -261,7 +311,7 @@ public class DungeonGame extends Application {
         int newX = skeleton.x + dir[0];
         int newY = skeleton.y + dir[1];
 
-        if (!isWalkable(newX, newY)) {
+        if (!isSkeletonWalkable(newX, newY)) {
             return;
         }
 
@@ -277,7 +327,29 @@ public class DungeonGame extends Application {
         skeleton.y = newY;
     }
 
-    private boolean isWalkable(int x, int y) {
+    private boolean isPlayerWalkable(int x, int y) {
+        if (x < 0 || y < 0 || y >= rows || x >= cols) {
+            return false;
+        }
+
+        char tile = map[y][x];
+
+        if (tile == '-') {
+            return false;
+        }
+
+        if (tile == 'D') {
+            return keys > 0;
+        }
+
+        if (tile == 'E') {
+            return doorsRemaining == 0;
+        }
+
+        return tile == 'X' || tile == 'H' || tile == 'K';
+    }
+
+    private boolean isSkeletonWalkable(int x, int y) {
         if (x < 0 || y < 0 || y >= rows || x >= cols) {
             return false;
         }
@@ -317,6 +389,11 @@ public class DungeonGame extends Application {
             gc.setFill(Color.RED);
             gc.fillText("GAME OVER", 20, HUD_HEIGHT + 30);
         }
+
+        if (gameWon) {
+            gc.setFill(Color.LIMEGREEN);
+            gc.fillText("YOU WIN!", 20, HUD_HEIGHT + 30);
+        }
     }
 
     private void drawHud(GraphicsContext gc) {
@@ -327,6 +404,8 @@ public class DungeonGame extends Application {
         gc.fillText("HP: " + playerHp + "/" + playerMaxHp, 20, 30);
         gc.fillText("Damage: " + playerDamage, 140, 30);
         gc.fillText("Skeletons: " + skeletons.size(), 260, 30);
+        gc.fillText("Keys: " + keys, 390, 30);
+        gc.fillText("Doors: " + doorsRemaining, 470, 30);
 
         int hpBarX = 20;
         int hpBarY = 36;
@@ -352,6 +431,10 @@ public class DungeonGame extends Application {
 
                 if (tile == '-') {
                     gc.setFill(Color.LIGHTGRAY);
+                } else if (tile == 'D') {
+                    gc.setFill(Color.SADDLEBROWN);
+                } else if (tile == 'E') {
+                    gc.setFill(Color.DARKGREEN);
                 } else {
                     gc.setFill(Color.rgb(55, 35, 50));
                 }
@@ -360,6 +443,28 @@ public class DungeonGame extends Application {
 
                 gc.setStroke(Color.rgb(30, 20, 30));
                 gc.strokeRect(drawX, drawY, TILE_SIZE, TILE_SIZE);
+
+                if (tile == 'H') {
+                    gc.setFill(Color.LIMEGREEN);
+                    gc.fillOval(drawX + 8, drawY + 8, TILE_SIZE - 16, TILE_SIZE - 16);
+
+                    gc.setFill(Color.WHITE);
+                    gc.fillText("+", drawX + 13, drawY + 21);
+                } else if (tile == 'K') {
+                    gc.setFill(Color.GOLD);
+                    gc.fillOval(drawX + 9, drawY + 9, 10, 10);
+                    gc.fillRect(drawX + 17, drawY + 13, 8, 4);
+                    gc.fillRect(drawX + 22, drawY + 17, 4, 4);
+                } else if (tile == 'D') {
+                    gc.setFill(Color.BLACK);
+                    gc.fillRect(drawX + 8, drawY + 6, TILE_SIZE - 16, TILE_SIZE - 12);
+
+                    gc.setFill(Color.GOLD);
+                    gc.fillOval(drawX + 21, drawY + 16, 4, 4);
+                } else if (tile == 'E') {
+                    gc.setFill(Color.WHITE);
+                    gc.fillText("E", drawX + 12, drawY + 21);
+                }
             }
         }
     }
