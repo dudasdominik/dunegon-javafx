@@ -45,6 +45,8 @@ public class DungeonGame extends Application {
 
     private long lastPlayerAttackTime = 0;
     private static final long PLAYER_ATTACK_COOLDOWN = 400;
+    private static final int SKELETON_CHASE_DISTANCE = 6;
+    private static final int TRAP_DAMAGE = 20;
 
     private final List<Skeleton> skeletons = new ArrayList<>();
     private final Random random = new Random();
@@ -152,7 +154,7 @@ public class DungeonGame extends Application {
                 } else if (c == 'S') {
                     skeletons.add(new Skeleton(x, y));
                     map[y][x] = 'X';
-                } else if (c == 'X' || c == '-' || c == 'H' || c == 'K' || c == 'D' || c == 'E' || c == 'C') {
+                } else if (c == 'X' || c == '-' || c == 'H' || c == 'K' || c == 'D' || c == 'E' || c == 'C' || c == 'T') {
                     map[y][x] = c;
                     if (c == 'D') {
                         doorsRemaining++;
@@ -230,8 +232,23 @@ public class DungeonGame extends Application {
         } else if (tile == 'C') {
             openChest();
             map[playerY][playerX] = 'X';
+        }else if (tile == 'T') {
+            playerHp -= TRAP_DAMAGE;
 
-        } else if (tile == 'E') {
+            if (playerHp < 0) {
+                playerHp = 0;
+            }
+
+            map[playerY][playerX] = 'X';
+
+            System.out.println("Csapdára léptél! -" + TRAP_DAMAGE + " HP. Jelenlegi HP: " + playerHp);
+
+            if (playerHp <= 0) {
+                gameOver = true;
+                System.out.println("GAME OVER");
+            }
+        }
+        else if (tile == 'E') {
             if (doorsRemaining == 0) {
                 gameWon = true;
                 System.out.println("YOU WIN!");
@@ -319,6 +336,8 @@ public class DungeonGame extends Application {
         for (Skeleton skeleton : skeletons) {
             if (isNextToPlayer(skeleton)) {
                 skeletonAttack(skeleton);
+            } else if (isPlayerCloseToSkeleton(skeleton)) {
+                moveSkeletonTowardsPlayer(skeleton);
             } else {
                 moveSkeletonRandomly(skeleton);
             }
@@ -397,7 +416,8 @@ public class DungeonGame extends Application {
                 || tile == 'H'
                 || tile == 'K'
                 || tile == 'G'
-                || tile == 'C';
+                || tile == 'C'
+                || tile == 'T';
     }
 
     private boolean isSkeletonWalkable(int x, int y) {
@@ -423,6 +443,58 @@ public class DungeonGame extends Application {
         int distanceY = Math.abs(skeleton.y - playerY);
 
         return distanceX + distanceY == 1;
+    }
+
+    private boolean isPlayerCloseToSkeleton(Skeleton skeleton) {
+        int distanceX = Math.abs(skeleton.x - playerX);
+        int distanceY = Math.abs(skeleton.y - playerY);
+
+        return distanceX + distanceY <= SKELETON_CHASE_DISTANCE;
+    }
+
+    private void moveSkeletonTowardsPlayer(Skeleton skeleton) {
+        int bestX = skeleton.x;
+        int bestY = skeleton.y;
+        int bestDistance = Math.abs(skeleton.x - playerX) + Math.abs(skeleton.y - playerY);
+
+        int[][] directions = {
+                {0, -1},
+                {0, 1},
+                {-1, 0},
+                {1, 0}
+        };
+
+        for (int[] dir : directions) {
+            int newX = skeleton.x + dir[0];
+            int newY = skeleton.y + dir[1];
+
+            if (!isSkeletonWalkable(newX, newY)) {
+                continue;
+            }
+
+            if (getSkeletonAt(newX, newY) != null) {
+                continue;
+            }
+
+            if (newX == playerX && newY == playerY) {
+                continue;
+            }
+
+            int newDistance = Math.abs(newX - playerX) + Math.abs(newY - playerY);
+
+            if (newDistance < bestDistance) {
+                bestDistance = newDistance;
+                bestX = newX;
+                bestY = newY;
+            }
+        }
+
+        if (bestX == skeleton.x && bestY == skeleton.y) {
+            moveSkeletonRandomly(skeleton);
+        } else {
+            skeleton.x = bestX;
+            skeleton.y = bestY;
+        }
     }
 
     private void draw() {
@@ -536,6 +608,20 @@ public class DungeonGame extends Application {
 
                     gc.setFill(Color.GOLD);
                     gc.fillRect(drawX + 14, drawY + 16, 4, 6);
+                }else if (tile == 'T') {
+                    gc.setFill(Color.DARKRED);
+
+                    gc.fillPolygon(
+                            new double[]{drawX + 6, drawX + 12, drawX + 18},
+                            new double[]{drawY + 24, drawY + 10, drawY + 24},
+                            3
+                    );
+
+                    gc.fillPolygon(
+                            new double[]{drawX + 14, drawX + 20, drawX + 26},
+                            new double[]{drawY + 24, drawY + 10, drawY + 24},
+                            3
+                    );
                 }
             }
         }
